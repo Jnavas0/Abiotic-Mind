@@ -112,5 +112,3 @@ LM Studio models are available for local evaluation. Trainable model weights com
 ## Google sign-in
 
 If **Continue with Google** appears on the sign-in screen, select it and choose your Google account.
-
-For a self-hosted installation, create a Google OAuth 2.0 Web application, add the web app's exact URL as an authorized JavaScript origin, and start the API with `ABIOTIC_GOOGLE_CLIENT_ID` set to the generated client ID.
