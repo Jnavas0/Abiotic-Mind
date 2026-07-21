@@ -1,0 +1,16 @@
+.git
+.github
+.next
+.sites-runtime
+.venv
+.vendor
+.wrangler
+dist
+node_modules
+outputs
+work
+*.db
+*.log
+.env
+deploy/.env
+

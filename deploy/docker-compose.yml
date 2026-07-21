@@ -1,0 +1,139 @@
+name: abiotic-mind
+
+services:
+  postgres:
+    image: postgres:17.10-alpine3.23
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: abiotic
+      POSTGRES_USER: abiotic
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U abiotic -d abiotic"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:8.2.2-alpine3.22
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD in deploy/.env}"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  minio:
+    image: minio/minio:RELEASE.2025-10-15T17-29-55Z
+    profiles: ["local-storage"]
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in deploy/.env}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in deploy/.env}
+    volumes:
+      - object-data:/data
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    build:
+      context: ..
+      dockerfile: engine/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+        required: false
+    environment:
+      ABIOTIC_ENVIRONMENT: ${ABIOTIC_ENVIRONMENT:-development}
+      ABIOTIC_RUNTIME_ROLE: api
+      ABIOTIC_PUBLIC_URL: ${ABIOTIC_PUBLIC_URL:-http://127.0.0.1:7331}
+      ABIOTIC_FRONTEND_URL: ${ABIOTIC_FRONTEND_URL:-http://localhost:3000}
+      ABIOTIC_DATABASE_URL: postgresql+psycopg://abiotic:${POSTGRES_PASSWORD}@postgres:5432/abiotic
+      ABIOTIC_DATABASE_POOL_SIZE: ${ABIOTIC_DATABASE_POOL_SIZE:-10}
+      ABIOTIC_DATABASE_MAX_OVERFLOW: ${ABIOTIC_DATABASE_MAX_OVERFLOW:-20}
+      ABIOTIC_DATABASE_POOL_RECYCLE_SECONDS: ${ABIOTIC_DATABASE_POOL_RECYCLE_SECONDS:-1800}
+      ABIOTIC_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      ABIOTIC_ALLOWED_ORIGINS: ${ABIOTIC_ALLOWED_ORIGINS:-http://localhost:3000}
+      ABIOTIC_ALLOWED_HOSTS: ${ABIOTIC_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      ABIOTIC_JWT_SIGNING_KEY: ${ABIOTIC_JWT_SIGNING_KEY:?Set ABIOTIC_JWT_SIGNING_KEY in deploy/.env}
+      ABIOTIC_ENCRYPTION_KEY: ${ABIOTIC_ENCRYPTION_KEY:?Set ABIOTIC_ENCRYPTION_KEY in deploy/.env}
+      ABIOTIC_METRICS_BEARER_TOKEN: ${ABIOTIC_METRICS_BEARER_TOKEN:-}
+      ABIOTIC_COOKIE_SECURE: ${ABIOTIC_COOKIE_SECURE:-false}
+      ABIOTIC_REQUIRE_VERIFIED_EMAIL: ${ABIOTIC_REQUIRE_VERIFIED_EMAIL:-false}
+      ABIOTIC_GOOGLE_CLIENT_ID: ${ABIOTIC_GOOGLE_CLIENT_ID:-}
+      ABIOTIC_SMTP_HOST: ${ABIOTIC_SMTP_HOST:-}
+      ABIOTIC_SMTP_PORT: ${ABIOTIC_SMTP_PORT:-587}
+      ABIOTIC_SMTP_USERNAME: ${ABIOTIC_SMTP_USERNAME:-}
+      ABIOTIC_SMTP_PASSWORD: ${ABIOTIC_SMTP_PASSWORD:-}
+      ABIOTIC_SMTP_FROM_ADDRESS: ${ABIOTIC_SMTP_FROM_ADDRESS:-}
+      ABIOTIC_SMTP_STARTTLS: ${ABIOTIC_SMTP_STARTTLS:-true}
+      ABIOTIC_DEFAULT_GPU_SECONDS_LIMIT: ${ABIOTIC_DEFAULT_GPU_SECONDS_LIMIT:-0}
+      ABIOTIC_DEFAULT_STORAGE_BYTES_LIMIT: ${ABIOTIC_DEFAULT_STORAGE_BYTES_LIMIT:-10737418240}
+      ABIOTIC_ALLOW_SIGNUP_CLOUD_CREDIT: ${ABIOTIC_ALLOW_SIGNUP_CLOUD_CREDIT:-false}
+      ABIOTIC_CLOUD_TRAINING_ENABLED: ${ABIOTIC_CLOUD_TRAINING_ENABLED:-false}
+      ABIOTIC_VALIDATE_HUGGINGFACE_REPOSITORIES: ${ABIOTIC_VALIDATE_HUGGINGFACE_REPOSITORIES:-false}
+      ABIOTIC_REQUIRE_SAFETENSORS: ${ABIOTIC_REQUIRE_SAFETENSORS:-true}
+      ABIOTIC_STORAGE_BACKEND: s3
+      ABIOTIC_S3_ENDPOINT_URL: ${ABIOTIC_S3_ENDPOINT_URL:-http://minio:9000}
+      ABIOTIC_S3_PRESIGN_ENDPOINT_URL: ${ABIOTIC_S3_PRESIGN_ENDPOINT_URL:-http://127.0.0.1:9000}
+      ABIOTIC_S3_REGION: ${ABIOTIC_S3_REGION:-us-east-1}
+      ABIOTIC_S3_BUCKET: ${ABIOTIC_S3_BUCKET:-abiotic-mind}
+      ABIOTIC_S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+      ABIOTIC_S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+      ABIOTIC_S3_AUTO_CREATE_BUCKET: ${ABIOTIC_S3_AUTO_CREATE_BUCKET:-true}
+      ABIOTIC_API_WORKERS: ${ABIOTIC_API_WORKERS:-2}
+      ABIOTIC_API_MAX_CONCURRENCY: ${ABIOTIC_API_MAX_CONCURRENCY:-200}
+      ABIOTIC_FORWARDED_ALLOW_IPS: ${ABIOTIC_FORWARDED_ALLOW_IPS:-127.0.0.1}
+    ports:
+      - "127.0.0.1:7331:7331"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7331/readyz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  dispatcher:
+    build:
+      context: ..
+      dockerfile: engine/Dockerfile.api
+    restart: unless-stopped
+    profiles: ["cloud"]
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      ABIOTIC_ENVIRONMENT: ${ABIOTIC_ENVIRONMENT:-development}
+      ABIOTIC_RUNTIME_ROLE: dispatcher
+      ABIOTIC_PUBLIC_URL: ${ABIOTIC_PUBLIC_URL:-http://127.0.0.1:7331}
+      ABIOTIC_DATABASE_URL: postgresql+psycopg://abiotic:${POSTGRES_PASSWORD}@postgres:5432/abiotic
+      ABIOTIC_DATABASE_POOL_SIZE: 2
+      ABIOTIC_DATABASE_MAX_OVERFLOW: 2
+      ABIOTIC_CLOUD_PROVIDER: ${ABIOTIC_CLOUD_PROVIDER:-disabled}
+      ABIOTIC_RUNPOD_API_KEY: ${RUNPOD_API_KEY:-}
+      ABIOTIC_RUNPOD_IMAGE: ${ABIOTIC_RUNPOD_IMAGE:-}
+      ABIOTIC_CLOUD_STARTUP_TIMEOUT_SECONDS: ${ABIOTIC_CLOUD_STARTUP_TIMEOUT_SECONDS:-900}
+      ABIOTIC_CLOUD_DISPATCH_RECONCILE_SECONDS: ${ABIOTIC_CLOUD_DISPATCH_RECONCILE_SECONDS:-120}
+      ABIOTIC_CLOUD_LEASE_RECOVERY_SECONDS: ${ABIOTIC_CLOUD_LEASE_RECOVERY_SECONDS:-300}
+    command: ["python", "-m", "abiotic_mind.dispatcher"]
+
+volumes:
+  postgres-data:
+  redis-data:
+  object-data:

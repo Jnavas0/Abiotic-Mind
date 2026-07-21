@@ -1,0 +1,21 @@
+FROM runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2404
+
+ARG LLAMA_FACTORY_REF=7af909522a951e3ad9f022ea6f88b6755257eaa5
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/opt/abiotic/engine \
+    ABIOTIC_AGENT_HOME=/workspace/abiotic-agent
+
+RUN apt-get update --yes && apt-get install --yes --no-install-recommends git ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/abiotic
+COPY engine/requirements.txt /opt/abiotic/engine/requirements.txt
+RUN pip install --no-cache-dir \
+    --requirement /opt/abiotic/engine/requirements.txt \
+    "git+https://github.com/hiyouga/LlamaFactory.git@${LLAMA_FACTORY_REF}" \
+    "bitsandbytes==0.49.2"
+COPY engine /opt/abiotic/engine
+
+ENTRYPOINT ["python", "-m", "abiotic_mind.agent"]

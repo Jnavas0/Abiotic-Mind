@@ -1,0 +1,19 @@
+FROM python:3.12.10-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app/engine
+
+RUN groupadd --system abiotic && useradd --system --gid abiotic --home /app abiotic
+WORKDIR /app
+
+COPY engine/requirements.txt /app/engine/requirements.txt
+RUN pip install --no-cache-dir --requirement /app/engine/requirements.txt
+
+COPY engine /app/engine
+RUN mkdir -p /var/lib/abiotic && chown -R abiotic:abiotic /app /var/lib/abiotic
+USER abiotic
+
+EXPOSE 7331
+CMD ["sh", "-c", "alembic -c /app/engine/alembic.ini upgrade head && exec uvicorn abiotic_mind.control_plane:create_app --factory --host 0.0.0.0 --port 7331 --workers ${ABIOTIC_API_WORKERS:-2} --proxy-headers --forwarded-allow-ips ${ABIOTIC_FORWARDED_ALLOW_IPS:-127.0.0.1} --limit-concurrency ${ABIOTIC_API_MAX_CONCURRENCY:-200} --timeout-keep-alive 10"]
