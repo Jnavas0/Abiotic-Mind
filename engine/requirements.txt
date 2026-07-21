@@ -5,7 +5,7 @@ httpx==0.28.1
 huggingface-hub==0.34.3
 python-multipart==0.0.32
 PyYAML==6.0.2
-ijson==3.4.0
+ijson==3.5.1
 SQLAlchemy==2.0.41
 alembic==1.18.5
 psycopg[binary]==3.2.9
