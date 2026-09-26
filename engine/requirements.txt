@@ -6,7 +6,7 @@ huggingface-hub==0.34.3
 python-multipart==0.0.32
 PyYAML==6.0.2
 ijson==3.4.0
-SQLAlchemy==2.0.41
+SQLAlchemy==2.0.51
 alembic==1.18.5
 psycopg[binary]==3.2.9
 pydantic-settings==2.10.1
